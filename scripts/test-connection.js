@@ -1,18 +1,88 @@
 /**
- * Test APIVALE DeepSeek Gateway Connection
- * Usage: node scripts/test-connection.js
+ * Test APIVALE Gateway Connection
+ * Usage:
+ *   cp .env.example .env
+ *   # Set APIVALE_API_KEY in .env (or pass APIVALE_API_KEY=... in the environment)
+ *   node scripts/test-connection.js
  */
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
 const https = require('https');
 
-const API_KEY = process.env.OPENAI_API_KEY || 'sk-your-key-here';
-const API_BASE = 'https://apivale.com/v1/chat/completions';
+const PLACEHOLDER_KEYS = new Set([
+  '',
+  'sk-your-apivale-api-key-here',
+  'sk-your-key-here',
+]);
 
-if (API_KEY === 'sk-your-key-here') {
-  console.log('[Notice] Set OPENAI_API_KEY environment variable or edit the script to test.');
+/**
+ * Load key=value pairs from .env without overriding existing process.env values.
+ */
+function loadDotEnv(filePath) {
+  if (!fs.existsSync(filePath)) return {};
+  const loaded = {};
+  const lines = fs.readFileSync(filePath, 'utf8').split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eqIndex = line.indexOf('=');
+    if (eqIndex <= 0) continue;
+    const key = line.slice(0, eqIndex).trim();
+    let val = line.slice(eqIndex + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    loaded[key] = val;
+  }
+  return loaded;
+}
+
+const repoRootEnv = loadDotEnv(path.resolve(__dirname, '..', '.env'));
+const cwdEnv = loadDotEnv(path.resolve(process.cwd(), '.env'));
+const fileEnv = { ...repoRootEnv, ...cwdEnv };
+
+function getConfig(name, fallback = '') {
+  if (process.env[name] !== undefined && process.env[name] !== '') {
+    return process.env[name].trim();
+  }
+  if (fileEnv[name] !== undefined && fileEnv[name] !== '') {
+    return fileEnv[name].trim();
+  }
+  return fallback;
+}
+
+const apiKey = getConfig('APIVALE_API_KEY');
+if (PLACEHOLDER_KEYS.has(apiKey)) {
+  console.error(
+    '[Aborted] APIVALE_API_KEY is missing or still set to a placeholder.\n' +
+    'Set APIVALE_API_KEY in .env (or export APIVALE_API_KEY="sk-...") before running.\n' +
+    'This script intentionally ignores OPENAI_API_KEY to prevent sending another provider\'s key to APIVALE.'
+  );
+  process.exit(1);
+}
+
+const rawBaseUrl = getConfig('APIVALE_BASE_URL', 'https://apivale.com/v1').replace(/\/+$/, '');
+const model = getConfig('APIVALE_MODEL') || getConfig('DEFAULT_CHAT_MODEL', 'deepseek-v4.1-flash');
+
+let endpointUrl;
+try {
+  endpointUrl = new URL(`${rawBaseUrl}/chat/completions`);
+} catch (err) {
+  console.error(`[Aborted] Invalid APIVALE_BASE_URL "${rawBaseUrl}": ${err.message}`);
+  process.exit(1);
+}
+
+if (endpointUrl.protocol !== 'https:' && endpointUrl.protocol !== 'http:') {
+  console.error(`[Aborted] Unsupported protocol "${endpointUrl.protocol}" in APIVALE_BASE_URL.`);
+  process.exit(1);
 }
 
 const payload = JSON.stringify({
-  model: 'deepseek-chat',
+  model,
   messages: [
     { role: 'system', content: 'You are a test ping agent. Answer in one sentence.' },
     { role: 'user', content: 'Verify connection and report model identity.' }
@@ -21,23 +91,23 @@ const payload = JSON.stringify({
   temperature: 0.2
 });
 
-const url = new URL(API_BASE);
+const transport = endpointUrl.protocol === 'https:' ? https : http;
 const options = {
-  hostname: url.hostname,
-  port: 443,
-  path: url.pathname,
+  hostname: endpointUrl.hostname,
+  port: endpointUrl.port || (endpointUrl.protocol === 'https:' ? 443 : 80),
+  path: `${endpointUrl.pathname}${endpointUrl.search}`,
   method: 'POST',
   headers: {
     'Content-Type': 'application/json',
-    'Authorization': `Bearer ${API_KEY}`,
+    'Authorization': `Bearer ${apiKey}`,
     'Content-Length': Buffer.byteLength(payload)
   }
 };
 
-console.log(`Connecting to ${API_BASE}...`);
+console.log(`Connecting to ${endpointUrl.toString()} (model: ${model})...`);
 const start = Date.now();
 
-const req = https.request(options, (res) => {
+const req = transport.request(options, (res) => {
   let data = '';
   res.on('data', (chunk) => { data += chunk; });
   res.on('end', () => {
@@ -45,21 +115,25 @@ const req = https.request(options, (res) => {
     console.log(`HTTP Status: ${res.statusCode} (${elapsed}ms)`);
     try {
       const json = JSON.parse(data);
-      if (res.statusCode === 200) {
-        console.log('\n[DeepSeek Response]:');
-        console.log(json.choices[0].message.content);
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        const reply = json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content;
+        console.log('\n[Response]:');
+        console.log(reply || JSON.stringify(json));
         console.log(`\nTokens Used: ${json.usage?.total_tokens || 'N/A'}`);
       } else {
-        console.log('API Error:', json);
+        console.error('API Error:', json);
+        process.exitCode = 1;
       }
     } catch (e) {
-      console.log('Raw response:', data);
+      console.error('Raw response:', data);
+      process.exitCode = 1;
     }
   });
 });
 
 req.on('error', (e) => {
   console.error('Request failed:', e.message);
+  process.exitCode = 1;
 });
 
 req.write(payload);

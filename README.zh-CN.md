@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![OpenAI Compatible](https://img.shields.io/badge/API-OpenAI%20%26%20Anthropic%20Compatible-emerald.svg)](https://apivale.com/?utm_source=github&utm_medium=readme_zh&utm_campaign=cursor-deepseek-template)
 
-面向 **Cursor**、**Claude Code CLI**、**Cline** 与 **Aider** 的开箱即用配置模板，通过统一 AI API 网关 [APIVALE](https://apivale.com/?utm_source=github&utm_medium=readme_zh&utm_campaign=cursor-deepseek-template) 一键接入 **DeepSeek-V4.1 Flash**、**DeepSeek-V4 Pro**、**Qwen 3.8 Max**、**GLM-5.3 Flash** 与 **Kimi K3**。
+面向 **Cursor**、**Claude Code CLI** 与 **Cline / Roo Code** 的开箱即用配置模板，通过统一 AI API 网关 [APIVALE](https://apivale.com/?utm_source=github&utm_medium=readme_zh&utm_campaign=cursor-deepseek-template) 一键接入 **DeepSeek-V4.1 Flash**、**DeepSeek-V4 Pro**、**Qwen 3.8 Max**、**GLM-5.3 Flash** 与 **Kimi K3**。
 
 ## 核心优势
 
@@ -30,6 +30,18 @@ export ANTHROPIC_MODEL="deepseek-v4.1-flash"
 ```
 
 更多实测吞吐与配置细节可参考 [DeepSeek V4.1 Flash API 完整指南](https://apivale.com/blog/deepseek-v4-flash-api-guide/?utm_source=github&utm_medium=readme_zh&utm_campaign=cursor-deepseek-template)。
+
+### 3. Cline / Roo Code (VS Code)
+1. API Provider 选择 **OpenAI Compatible**。
+2. Base URL 填写 `https://apivale.com/v1`，Model ID 填写 `deepseek-v4.1-flash` 或 `deepseek-v4-pro`。
+
+### 4. 验证连通性
+```bash
+cp .env.example .env
+# 编辑 .env，将 APIVALE_API_KEY 替换为你的真实密钥
+node scripts/test-connection.js
+```
+脚本会自动读取 `.env` 中的 `APIVALE_BASE_URL` 与 `APIVALE_API_KEY`，刻意忽略环境变量 `OPENAI_API_KEY`；若未配置有效密钥会在发起请求前直接中止。
 
 ## 开源协议
 
