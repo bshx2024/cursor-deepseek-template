@@ -16,8 +16,15 @@ const PLACEHOLDER_KEYS = new Set([
   'sk-your-key-here',
 ]);
 
+const LOOPBACK_HOSTS = new Set([
+  'localhost',
+  '127.0.0.1',
+  '::1',
+  '[::1]',
+]);
+
 /**
- * Load key=value pairs from .env without overriding existing process.env values.
+ * Load key=value pairs from a single .env file.
  */
 function loadDotEnv(filePath) {
   if (!fs.existsSync(filePath)) return {};
@@ -41,9 +48,17 @@ function loadDotEnv(filePath) {
   return loaded;
 }
 
-const repoRootEnv = loadDotEnv(path.resolve(__dirname, '..', '.env'));
-const cwdEnv = loadDotEnv(path.resolve(process.cwd(), '.env'));
-const fileEnv = { ...repoRootEnv, ...cwdEnv };
+// Read only one configuration source: an explicitly chosen APIVALE_ENV_FILE,
+// or the template's own .env by default (never an unrelated cwd's .env).
+const explicitEnvFile = process.env.APIVALE_ENV_FILE ? process.env.APIVALE_ENV_FILE.trim() : '';
+if (explicitEnvFile && !fs.existsSync(explicitEnvFile)) {
+  console.error(`[Aborted] Specified APIVALE_ENV_FILE does not exist: ${explicitEnvFile}`);
+  process.exit(1);
+}
+const envFilePath = explicitEnvFile
+  ? path.resolve(explicitEnvFile)
+  : path.resolve(__dirname, '..', '.env');
+const fileEnv = loadDotEnv(envFilePath);
 
 function getConfig(name, fallback = '') {
   if (process.env[name] !== undefined && process.env[name] !== '') {
@@ -59,7 +74,7 @@ const apiKey = getConfig('APIVALE_API_KEY');
 if (PLACEHOLDER_KEYS.has(apiKey)) {
   console.error(
     '[Aborted] APIVALE_API_KEY is missing or still set to a placeholder.\n' +
-    'Set APIVALE_API_KEY in .env (or export APIVALE_API_KEY="sk-...") before running.\n' +
+    'Set APIVALE_API_KEY in the template .env (or export APIVALE_API_KEY="sk-...") before running.\n' +
     'This script intentionally ignores OPENAI_API_KEY to prevent sending another provider\'s key to APIVALE.'
   );
   process.exit(1);
@@ -76,8 +91,11 @@ try {
   process.exit(1);
 }
 
-if (endpointUrl.protocol !== 'https:' && endpointUrl.protocol !== 'http:') {
-  console.error(`[Aborted] Unsupported protocol "${endpointUrl.protocol}" in APIVALE_BASE_URL.`);
+const isLoopback = LOOPBACK_HOSTS.has(endpointUrl.hostname.toLowerCase());
+if (endpointUrl.protocol !== 'https:' && !(endpointUrl.protocol === 'http:' && isLoopback)) {
+  console.error(
+    `[Aborted] Remote endpoints must use HTTPS before sending bearer credentials (got "${endpointUrl.protocol}//${endpointUrl.host}").`
+  );
   process.exit(1);
 }
 
